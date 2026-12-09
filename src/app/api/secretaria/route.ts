@@ -119,7 +119,7 @@ export async function GET(request: Request) {
             select: { id: true, nombre: true },
           },
         },
-        orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }],
+        orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { canchaId: 'asc' }],
       }),
       db.pagoConcepto.findMany({
         where: {
@@ -166,6 +166,23 @@ export async function GET(request: Request) {
       pagoId?: string;
     }>>();
 
+    // Agrupación de luz del profesor por franja horaria (profeDni + fecha + horaInicio):
+    // si usa 1 o 2 canchas en la misma franja, se cobra 1 solo turno ($3.000).
+    const profeLuzSlotsMap = new Map<string, {
+      item: {
+        turnoId: string;
+        fecha: string;
+        hora: string;
+        cancha: string;
+        tipoPartido: string;
+        monto: number;
+        sociosCount: number;
+        pagado: boolean;
+        pagoId?: string;
+      };
+      canchas: string[];
+    }>();
+
     for (const t of turnosAnioDb) {
       // 3.A) Turnos del Profesor (clases bloqueadas)
       if (t.estado === 'bloqueado') {
@@ -191,21 +208,36 @@ export async function GET(request: Request) {
           if (profeDni) {
             const canchaNombre = t.cancha?.nombre || `Cancha ${t.canchaId}`;
             const pagoLuz = pagosLuzMap.get(`${profeDni}_${t.id}`);
-            const itemLuz = {
-              turnoId: t.id,
-              fecha: fechaStr,
-              hora: horaStr,
-              cancha: canchaNombre,
-              tipoPartido: `Clase Profesor (${motivo || 'Clase'})`,
-              monto: precioLuzProfe,
-              sociosCount: 1,
-              pagado: !!pagoLuz,
-              pagoId: pagoLuz?.id,
-            };
+            const slotKey = `${profeDni}_${fechaStr}_${horaStr}`;
+            const existing = profeLuzSlotsMap.get(slotKey);
 
-            const list = turnosLuzPorSocio.get(profeDni) || [];
-            list.push(itemLuz);
-            turnosLuzPorSocio.set(profeDni, list);
+            if (existing) {
+              if (!existing.canchas.includes(canchaNombre)) {
+                existing.canchas.push(canchaNombre);
+                existing.item.cancha = existing.canchas.join(' y ');
+              }
+              if (!existing.item.pagado && pagoLuz) {
+                existing.item.pagado = true;
+                existing.item.pagoId = pagoLuz.id;
+              }
+            } else {
+              const itemLuz = {
+                turnoId: t.id,
+                fecha: fechaStr,
+                hora: horaStr,
+                cancha: canchaNombre,
+                tipoPartido: `Clase Profesor (${motivo || 'Clase'})`,
+                monto: precioLuzProfe,
+                sociosCount: 1,
+                pagado: !!pagoLuz,
+                pagoId: pagoLuz?.id,
+              };
+              profeLuzSlotsMap.set(slotKey, { item: itemLuz, canchas: [canchaNombre] });
+
+              const list = turnosLuzPorSocio.get(profeDni) || [];
+              list.push(itemLuz);
+              turnosLuzPorSocio.set(profeDni, list);
+            }
           }
         }
         continue;

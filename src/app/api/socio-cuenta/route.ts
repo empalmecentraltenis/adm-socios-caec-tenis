@@ -109,7 +109,7 @@ export async function GET(request: Request) {
     const turnosAnio = await db.turno.findMany({
       where: whereTurnos,
       include: { cancha: { select: { id: true, nombre: true } } },
-      orderBy: [{ fecha: 'desc' }, { horaInicio: 'desc' }],
+      orderBy: [{ fecha: 'desc' }, { horaInicio: 'desc' }, { canchaId: 'asc' }],
     });
 
     // 4. Pagos de conceptos del socio en el año
@@ -148,6 +148,13 @@ export async function GET(request: Request) {
       fechaPago: string | null;
     }> = [];
 
+    // Agrupación de turnos del profesor por franja horaria (fecha + horaInicio)
+    // para no duplicar el cobro de luz cuando utiliza ambas canchas en el mismo turno.
+    const profeLuzSlotsMap = new Map<string, {
+      entry: typeof turnosLuz[0];
+      canchas: string[];
+    }>();
+
     for (const t of turnosAnio) {
       const fechaStr = extractDate(t.fecha);
       // Turnos anteriores a la fecha configurada quedan bonificados/libres de cobro
@@ -162,19 +169,36 @@ export async function GET(request: Request) {
         if (esRolProfesor && t.socioDni === dni) {
           const pago = pagosLuzMap.get(t.id);
           const horaFinStr = extractTime(t.horaFin);
-          turnosLuz.push({
-            turnoId: t.id,
-            fecha: fechaStr,
-            horario: `${horaStr} - ${horaFinStr}`,
-            cancha: t.cancha?.nombre || `Cancha ${t.canchaId}`,
-            tipoPartido: 'Clases Profesor',
-            esTitular: true,
-            sociosCount: 1,
-            montoTotal: precioLuzProfe,
-            montoPorSocio: precioLuzProfe,
-            pagado: !!pago,
-            fechaPago: pago ? extractDate(pago.fechaRegistro) : null,
-          });
+          const canchaNombre = t.cancha?.nombre || `Cancha ${t.canchaId}`;
+          const slotKey = `${fechaStr}_${horaStr}`;
+          const existing = profeLuzSlotsMap.get(slotKey);
+
+          if (existing) {
+            if (!existing.canchas.includes(canchaNombre)) {
+              existing.canchas.push(canchaNombre);
+              existing.entry.cancha = existing.canchas.join(' y ');
+            }
+            if (!existing.entry.pagado && pago) {
+              existing.entry.pagado = true;
+              existing.entry.fechaPago = extractDate(pago.fechaRegistro);
+            }
+          } else {
+            const entry = {
+              turnoId: t.id,
+              fecha: fechaStr,
+              horario: `${horaStr} - ${horaFinStr}`,
+              cancha: canchaNombre,
+              tipoPartido: 'Clases Profesor',
+              esTitular: true,
+              sociosCount: 1,
+              montoTotal: precioLuzProfe,
+              montoPorSocio: precioLuzProfe,
+              pagado: !!pago,
+              fechaPago: pago ? extractDate(pago.fechaRegistro) : null,
+            };
+            profeLuzSlotsMap.set(slotKey, { entry, canchas: [canchaNombre] });
+            turnosLuz.push(entry);
+          }
         }
         continue;
       }

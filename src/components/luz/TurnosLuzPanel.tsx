@@ -940,7 +940,7 @@ export default function TurnosLuzPanel({ readOnly = false }: TurnosLuzPanelProps
                     Turnos Nocturnos del Profesor
                   </CardTitle>
                   <CardDescription className="text-xs text-[#888888] mt-0.5">
-                    Clases permanentes agendadas desde las 19:00 hs · Tarifa: {formatCurrency(data?.tarifas.precioLuzProfe || 3000)} por turno.
+                    Clases permanentes agendadas desde las 19:00 hs · Tarifa: {formatCurrency(data?.tarifas.precioLuzProfe || 3000)} por franja horaria (1 o 2 canchas en simultáneo).
                   </CardDescription>
                 </div>
 
@@ -1105,7 +1105,7 @@ export default function TurnosLuzPanel({ readOnly = false }: TurnosLuzPanelProps
                 />
               </div>
               <p className="text-[11px] text-[#777777]">
-                Valor fijo asignado por cada turno de clases nocturno del profesor.
+                Valor fijo asignado por cada franja horaria nocturna del profesor (aunque utilice ambas canchas a la vez).
               </p>
             </div>
           </div>

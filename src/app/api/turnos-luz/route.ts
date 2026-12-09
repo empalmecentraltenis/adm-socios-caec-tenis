@@ -178,6 +178,9 @@ export async function GET(request: Request) {
     // 4. Filtrar y procesar turnos nocturnos (>= 19:00 hs)
     const turnosSocios: any[] = [];
     const turnosProfesor: any[] = [];
+    // Agrupación de turnos del profesor por franja horaria (fecha + horaInicio):
+    // si usa 1 o las 2 canchas en el mismo horario, se computa 1 solo turno de luz.
+    const turnosProfesorMap = new Map<string, { entry: any; canchasNombres: string[] }>();
 
     // Map para acumular consumo y deuda por socio
     const acumuladoSociosMap = new Map<string, {
@@ -221,18 +224,30 @@ export async function GET(request: Request) {
 
         // Debe ser bloqueo de clases del profesor
         if (motivoLower.includes('clase') || motivoLower.includes('profe')) {
-          turnosProfesor.push({
-            id: t.id,
-            fecha: fechaStr,
-            horaInicio: horaStr,
-            horaFin: horaFinStr,
-            horario: `${horaStr} - ${horaFinStr}`,
-            canchaId: t.canchaId,
-            canchaNombre,
-            detalle: motivo || 'Clases (Permanente)',
-            asignadoA: 'Profesor',
-            monto: precioLuzProfe,
-          });
+          const slotKey = `${fechaStr}_${horaStr}`;
+          const existing = turnosProfesorMap.get(slotKey);
+
+          if (existing) {
+            if (!existing.canchasNombres.includes(canchaNombre)) {
+              existing.canchasNombres.push(canchaNombre);
+              existing.entry.canchaNombre = existing.canchasNombres.join(' y ');
+            }
+          } else {
+            const entry = {
+              id: t.id,
+              fecha: fechaStr,
+              horaInicio: horaStr,
+              horaFin: horaFinStr,
+              horario: `${horaStr} - ${horaFinStr}`,
+              canchaId: t.canchaId,
+              canchaNombre,
+              detalle: motivo || 'Clases (Permanente)',
+              asignadoA: 'Profesor',
+              monto: precioLuzProfe,
+            };
+            turnosProfesorMap.set(slotKey, { entry, canchasNombres: [canchaNombre] });
+            turnosProfesor.push(entry);
+          }
         }
         continue;
       }
